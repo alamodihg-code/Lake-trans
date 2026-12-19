@@ -21,9 +21,27 @@ const db = new Database(path.join(dbDir,'fleet.sqlite'));
 db.pragma('journal_mode = WAL');
 db.exec(`
 CREATE TABLE IF NOT EXISTS trucks (id INTEGER PRIMARY KEY AUTOINCREMENT, registration TEXT UNIQUE NOT NULL, active INTEGER NOT NULL DEFAULT 1);
-CREATE TABLE IF NOT EXISTS updates (id INTEGER PRIMARY KEY AUTOINCREMENT, truck_id INTEGER NOT NULL, location TEXT NOT NULL, destination TEXT NOT NULL, status TEXT NOT NULL, notes TEXT DEFAULT '', created_at TEXT NOT NULL, FOREIGN KEY(truck_id) REFERENCES trucks(id));
+CREATE TABLE IF NOT EXISTS updates (id INTEGER PRIMARY KEY AUTOINCREMENT, truck_id INTEGER NOT NULL, location TEXT NOT NULL, days INTEGER NOT NULL DEFAULT 0, destination TEXT NOT NULL, status TEXT NOT NULL, notes TEXT DEFAULT '', created_at TEXT NOT NULL, FOREIGN KEY(truck_id) REFERENCES trucks(id));
 CREATE INDEX IF NOT EXISTS updates_truck_date ON updates(truck_id, created_at DESC);
 `);
+// Upgrade existing databases without losing registered trucks or other data.
+const updateColumns = db.prepare("PRAGMA table_info(updates)").all().map(c=>c.name);
+if (!updateColumns.includes('days')) db.exec("ALTER TABLE updates ADD COLUMN days INTEGER NOT NULL DEFAULT 0");
+// Kenya (EAT, UTC+3) calendar-day boundary. Previous-day updates are permanently purged.
+function kenyaDayStartIso(now = new Date()) {
+  const kenyaNow = new Date(now.getTime() + 3 * 60 * 60 * 1000);
+  const midnightUtc = Date.UTC(kenyaNow.getUTCFullYear(), kenyaNow.getUTCMonth(), kenyaNow.getUTCDate()) - 3 * 60 * 60 * 1000;
+  return new Date(midnightUtc).toISOString();
+}
+function purgePreviousKenyaDayUpdates() { db.prepare('DELETE FROM updates WHERE created_at < ?').run(kenyaDayStartIso()); }
+purgePreviousKenyaDayUpdates();
+function scheduleKenyaMidnightPurge() {
+  const nextMidnight = new Date(new Date(kenyaDayStartIso()).getTime() + 24 * 60 * 60 * 1000);
+  const delay = Math.max(1000, nextMidnight.getTime() - Date.now() + 250);
+  setTimeout(() => { purgePreviousKenyaDayUpdates(); scheduleKenyaMidnightPurge(); }, delay).unref();
+}
+scheduleKenyaMidnightPurge();
+
 const seed = JSON.parse(fs.readFileSync(path.join(__dirname,'trucks.json'),'utf8'));
 const insertTruck = db.prepare('INSERT OR IGNORE INTO trucks(registration) VALUES (?)');
 const seedMany = db.transaction(items => items.forEach(x => insertTruck.run(x.registration)));
@@ -72,27 +90,30 @@ app.post('/api/logout',auth,(req,res)=>req.session.destroy(()=>res.json({ok:true
 app.get('/api/me',auth,(req,res)=>res.json({user:req.session.user,csrf:req.session.csrf}));
 app.post('/api/updates',auth,(req,res)=>{
   const {location,destination,status,notes=''}=req.body;
-  const allowed=['On the Road','Loading','Unloading','At Warehouse','At Border','Returning','In Workshop','Parked'];
-  if (![location,destination,status].every(x=>typeof x==='string' && x.trim()) || !allowed.includes(status)) return res.status(400).json({error:'Complete location, destination and a valid status.'});
+  const days = Number(req.body.days);
+  const allowed=['In-transit','Border','At Customer','Returning back','Depot','Workshop','Waiting Mileage','Broken-down'];
+  if (![location,destination,status].every(x=>typeof x==='string' && x.trim()) || !allowed.includes(status) || !Number.isInteger(days) || days < 0 || days > 3650) return res.status(400).json({error:'Enter location, destination, days (0 or more), and a valid status.'});
   const truckId=req.session.user.role==='admin' ? Number(req.body.truckId) : req.session.user.truckId;
   const truck=db.prepare('SELECT id FROM trucks WHERE id=? AND active=1').get(truckId);
   if (!truck) return res.status(400).json({error:'Truck not found.'});
-  const result=db.prepare('INSERT INTO updates(truck_id,location,destination,status,notes,created_at) VALUES (?,?,?,?,?,?)').run(truckId,location.trim().slice(0,120),destination.trim().slice(0,120),status,String(notes).slice(0,1000),new Date().toISOString());
+  const result=db.prepare('INSERT INTO updates(truck_id,location,days,destination,status,notes,created_at) VALUES (?,?,?,?,?,?,?)').run(truckId,location.trim().slice(0,120),days,destination.trim().slice(0,120),status,String(notes).slice(0,1000),new Date().toISOString());
   res.json({ok:true,id:result.lastInsertRowid});
 });
 app.get('/api/updates',auth,(req,res)=>{
+  purgePreviousKenyaDayUpdates();
   const rows=req.session.user.role==='admin'
-    ? db.prepare(`SELECT u.*,t.registration FROM updates u JOIN trucks t ON t.id=u.truck_id ORDER BY u.created_at DESC LIMIT 500`).all()
-    : db.prepare(`SELECT u.*,t.registration FROM updates u JOIN trucks t ON t.id=u.truck_id WHERE u.truck_id=? ORDER BY u.created_at DESC LIMIT 100`).all(req.session.user.truckId);
+    ? db.prepare(`SELECT u.*,t.registration FROM updates u JOIN trucks t ON t.id=u.truck_id WHERE u.created_at >= ? ORDER BY u.created_at DESC`).all(kenyaDayStartIso())
+    : db.prepare(`SELECT u.*,t.registration FROM updates u JOIN trucks t ON t.id=u.truck_id WHERE u.truck_id=? AND u.created_at >= ? ORDER BY u.created_at DESC`).all(req.session.user.truckId,kenyaDayStartIso());
   res.json(rows);
 });
 app.get('/api/dashboard',auth,admin,(req,res)=>{
+  purgePreviousKenyaDayUpdates();
   const trucks=db.prepare('SELECT id,registration,active FROM trucks ORDER BY registration').all();
-  const latest=db.prepare(`SELECT u.*,t.registration FROM updates u JOIN trucks t ON t.id=u.truck_id WHERE u.id=(SELECT u2.id FROM updates u2 WHERE u2.truck_id=u.truck_id ORDER BY u2.created_at DESC LIMIT 1) ORDER BY u.created_at DESC`).all();
-  const counts=db.prepare(`SELECT COUNT(*) total, SUM(CASE WHEN status IN ('On the Road','Returning','At Border') THEN 1 ELSE 0 END) road, SUM(CASE WHEN status='In Workshop' THEN 1 ELSE 0 END) workshop FROM (SELECT u.status FROM updates u WHERE u.id IN (SELECT MAX(id) FROM updates GROUP BY truck_id))`).get();
-  const latestByTruck=new Map(latest.map(x=>[x.truck_id,x]));
-  const delayed=trucks.filter(t=>{const u=latestByTruck.get(t.id); return !u || (Date.now()-new Date(u.created_at).getTime())>7*86400000;}).length;
-  res.json({trucks,latest,counts:{registered:trucks.length,road:counts.road||0,workshop:counts.workshop||0,delayed}});
+  const dayStart=kenyaDayStartIso();
+  const latest=db.prepare(`SELECT u.*,t.registration FROM updates u JOIN trucks t ON t.id=u.truck_id WHERE u.created_at >= ? AND u.id=(SELECT u2.id FROM updates u2 WHERE u2.truck_id=u.truck_id AND u2.created_at >= ? ORDER BY u2.created_at DESC LIMIT 1) ORDER BY u.created_at DESC`).all(dayStart,dayStart);
+  const statusNames=['In-transit','Border','At Customer','Returning back','Depot','Workshop','Waiting Mileage','Broken-down'];
+  const statusCounts=Object.fromEntries(statusNames.map(status=>[status,latest.filter(x=>x.status===status).length]));
+  res.json({trucks,latest,counts:{registered:trucks.length,...statusCounts},updatedIds:latest.map(x=>x.truck_id)});
 });
 app.get('/api/trucks',auth,admin,(req,res)=>res.json(db.prepare('SELECT * FROM trucks ORDER BY registration').all()));
 app.post('/api/trucks',auth,admin,(req,res)=>{
@@ -107,9 +128,10 @@ app.patch('/api/trucks/:id',auth,admin,(req,res)=>{
   if(!info.changes) return res.status(404).json({error:'Truck not found.'}); res.json({ok:true});
 });
 app.get('/api/export.csv',auth,admin,(req,res)=>{
-  const rows=db.prepare(`SELECT t.registration,u.location,u.destination,u.status,u.notes,u.created_at FROM updates u JOIN trucks t ON t.id=u.truck_id ORDER BY u.created_at DESC`).all();
+  purgePreviousKenyaDayUpdates();
+  const rows=db.prepare(`SELECT t.registration,u.location,u.days,u.destination,u.status,u.notes,u.created_at FROM updates u JOIN trucks t ON t.id=u.truck_id WHERE u.created_at >= ? ORDER BY u.created_at DESC`).all(kenyaDayStartIso());
   const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
-  const csv=['Truck,Location,Destination,Status,Notes,Updated At',...rows.map(r=>[r.registration,r.location,r.destination,r.status,r.notes,r.created_at].map(q).join(','))].join('\n');
+  const csv=['Truck,Location,Days,Destination,Status,Notes,Updated At',...rows.map(r=>[r.registration,r.location,r.days,r.destination,r.status,r.notes,r.created_at].map(q).join(','))].join('\n');
   res.setHeader('Content-Type','text/csv');res.setHeader('Content-Disposition','attachment; filename="lake-trans-updates.csv"');res.send(csv);
 });
 app.get('*',(req,res)=>res.sendFile(path.join(__dirname,'public','index.html')));

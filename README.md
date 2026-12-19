@@ -1,14 +1,16 @@
-# LAKE TRANS – Fleet Monitoring
+# LAKE TRANS – Fleet Monitoring 2027
 
-Private English-language fleet portal. The 101 truck/trailer registration records from the supplied `trucks.xlsx` are preloaded into SQLite.
+Private English-language fleet portal. This updated package includes the approved Driver Portal and Admin Dashboard changes.
 
-## Features
-- Driver login using the exact registered truck identifier and a shared driver password.
-- Separate `ADMIN` account.
-- Driver-only update submission (location, destination, status, notes).
-- Administrator dashboard with latest report per truck, status counts, delayed-report indicator, truck activation/deactivation, adding trucks, and CSV export.
-- SQLite persistence and server-side sessions.
-- Basic security headers, login rate limiting, CSRF token validation, HTTP-only session cookie.
+## Included changes
+- Driver update form includes **Days at Current Location** and the eight approved statuses: In-transit, Border, At Customer, Returning back, Depot, Workshop, Waiting Mileage, Broken-down.
+- Admin dashboard keeps **Registered Trucks** and adds one count card for each of the eight statuses. Counts are based on each truck's latest update for the current Kenya calendar day.
+- Latest Truck Updates columns: Truck, Location, Days, Destination, Status, Last Update. Days is the number entered by the driver.
+- Manage Trucks displays **Updated Today** or **No Update Today** for each registered truck.
+- Admin dashboard refreshes automatically every 30 seconds.
+- Daily updates are permanently deleted after Kenya midnight (EAT, UTC+3). No historical update archive is kept. Registered truck records remain. A periodic server cleanup runs every minute and cleanup also runs when dashboard/update data is requested.
+- CSV export contains the current day's updates only, including Days.
+- Existing SQLite databases are upgraded automatically to add the Days column without deleting truck registrations.
 
 ## Run locally
 1. Install Node.js 20 or newer.
@@ -17,18 +19,21 @@ Private English-language fleet portal. The 101 truck/trailer registration record
 4. Run `npm install` then `npm start`.
 5. Open `http://localhost:3000`.
 
-Do not commit `.env` or share passwords in chat. Configure secrets in the hosting provider's private environment-variable settings. Use HTTPS in production and persistent disk storage for the `data/` folder; otherwise SQLite records and sessions may be lost on redeploy.
+Do not commit `.env` or share passwords in chat. Configure secrets in the hosting provider's private environment-variable settings.
 
-## Production deployment checklist
-- Deploy this folder or Docker image to a Node.js host.
-- Set the three environment variables privately in the host dashboard.
-- Attach persistent storage mounted at `/app/data`.
-- Enable HTTPS and confirm secure cookies work behind the host's proxy.
-- Test admin login, a driver login, driver update submission, admin visibility, CSV export, and backups before inviting drivers.
-- Set regular database backups and restrict administrator access.
+## Deploying on Render
+1. Sign in to Render and open the existing Lake Trans web service.
+2. Open **Settings** and check the service's connected Git repository and branch.
+3. Replace the repository contents with this package's `lake-trans-fleet` folder contents, commit, and push to the connected branch. If deploying manually, create a new deploy from the updated repository.
+4. Confirm **Build Command** is `npm install` and **Start Command** is `npm start`.
+5. In **Environment**, keep the existing `SESSION_SECRET`, `ADMIN_PASSWORD`, and `DRIVER_SHARED_PASSWORD` values unchanged. Do not paste secrets into source files.
+6. Confirm a persistent disk is attached and mounted at `/app/data` (the app stores SQLite data in its `data` folder). Do not remove or replace the existing disk; that could erase registered trucks and app data.
+7. Deploy, wait for the service to become **Live**, then test an admin login and a driver login.
 
-## Important security note
-A shared driver password means anyone who knows it can submit an update for any truck number they can log into. For stronger accountability, migrate to unique driver passwords or one-time access codes. The administrator password must be kept private and should be different from the shared driver password.
+If the service is not connected to a Git repository, upload/deploy the project using the deployment method already configured for that Render service; do not create a second service unless you intend to change the website URL.
 
-## Data source
-`trucks.json` contains the 101 registration entries extracted from the supplied workbook. The workbook's registration values include paired truck/trailer identifiers (for example `KDR336Y/ZC4980`); they have been retained as supplied apart from trimming surrounding whitespace.
+## Important data behavior
+Updates are permanently deleted at the start of each new calendar day in Kenya. This deletion cannot be undone and there is intentionally no update-history archive. Registered truck records are not deleted by the daily cleanup. Keep the persistent disk enabled.
+
+## Security
+A shared driver password means anyone who knows it can submit an update for any truck number they can log into. For stronger accountability, use unique driver passwords or one-time access codes. Keep administrator credentials private.

@@ -14,7 +14,10 @@ for (const key of required) if (!process.env[key]) throw new Error(`Missing requ
 if (process.env.SESSION_SECRET.length < 32) throw new Error('SESSION_SECRET must be at least 32 characters.');
 
 const app = express();
-const dbDir = path.join(__dirname, 'data');
+// Render's filesystem is ephemeral unless a Persistent Disk is mounted.
+// Set DATA_DIR=/var/data in Render and attach a disk at /var/data to keep
+// the SQLite fleet database and login sessions across restarts/deploys.
+const dbDir = process.env.DATA_DIR || path.join(__dirname, 'data');
 fs.mkdirSync(dbDir, {recursive:true});
 const db = new Database(path.join(dbDir,'fleet.sqlite'));
 db.pragma('journal_mode = WAL');

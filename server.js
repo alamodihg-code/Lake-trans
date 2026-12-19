@@ -5,7 +5,6 @@ const SQLiteStore = require('connect-sqlite3')(session);
 const Database = require('better-sqlite3');
 const bcrypt = require('bcryptjs');
 const helmet = require('helmet');
-const { rateLimit } = require('express-rate-limit');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -58,7 +57,6 @@ app.use(session({
   resave:false, saveUninitialized:false,
   cookie:{httpOnly:true, sameSite:'strict', secure:process.env.NODE_ENV==='production', maxAge:8*60*60*1000}
 }));
-const loginLimiter = rateLimit({windowMs:15*60*1000,limit:10,standardHeaders:true,legacyHeaders:false,message:{error:'Too many login attempts. Try again later.'}});
 app.use(express.static(path.join(__dirname,'public')));
 const safeEqual = (a,b) => {
   const aa=Buffer.from(String(a)); const bb=Buffer.from(String(b));
@@ -75,7 +73,7 @@ const csrf = (req,res,next) => {
 app.use('/api',csrf);
 
 app.get('/api/config',(req,res)=>res.json({authenticated:!!req.session.user, user:req.session.user||null, csrf:req.session.csrf||null}));
-app.post('/api/login',loginLimiter,async(req,res)=>{
+app.post('/api/login',async(req,res)=>{
   const username=String(req.body.username||'').trim(); const password=String(req.body.password||'');
   if (!username || !password) return res.status(400).json({error:'Enter username and password.'});
   if (username.toUpperCase()==='ADMIN' && safeEqual(password,process.env.ADMIN_PASSWORD)) {

@@ -3,6 +3,7 @@
 Private English-language fleet portal. This updated package includes the approved Driver Portal and Admin Dashboard changes.
 
 ## Included changes
+- Login no longer has an application-level attempt limit or temporary lockout. Drivers still sign in with their registered truck number and the existing shared driver password; administrators keep the existing admin username and password. Existing environment password values do not need to change.
 - Driver update form includes **Days at Current Location** and the eight approved statuses: In-transit, Border, At Customer, Returning back, Depot, Workshop, Waiting Mileage, Broken-down.
 - Admin dashboard keeps **Registered Trucks** and adds one count card for each of the eight statuses. Counts are based on each truck's latest update for the current Kenya calendar day.
 - Latest Truck Updates columns: Truck, Location, Days, Destination, Status, Last Update. Days is the number entered by the driver.
@@ -36,4 +37,4 @@ If the service is not connected to a Git repository, upload/deploy the project u
 Updates are permanently deleted at the start of each new calendar day in Kenya. This deletion cannot be undone and there is intentionally no update-history archive. Registered truck records are not deleted by the daily cleanup. Keep the persistent disk enabled.
 
 ## Security
-A shared driver password means anyone who knows it can submit an update for any truck number they can log into. For stronger accountability, use unique driver passwords or one-time access codes. Keep administrator credentials private.
+Login attempts are not rate-limited in this version, as requested. The truck-number and password check, administrator separation, authenticated sessions, and CSRF protection remain enabled. Because repeated attempts are not limited, anyone who knows or guesses the shared driver password may be able to access a registered truck account. Keep the password private and change it in the hosting environment if it is exposed.

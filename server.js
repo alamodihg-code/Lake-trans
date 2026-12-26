@@ -94,11 +94,23 @@ app.get('/api/updates',auth,(req,res)=>{
   res.json(rows);
 });
 app.get('/api/dashboard',auth,admin,(req,res)=>{
-  const trucks=db.prepare('SELECT id,registration,active FROM trucks ORDER BY registration').all();
-  const latest=db.prepare(`SELECT u.*,t.registration FROM updates u JOIN trucks t ON t.id=u.truck_id WHERE u.id=(SELECT u2.id FROM updates u2 WHERE u2.truck_id=u.truck_id ORDER BY u2.created_at DESC LIMIT 1) ORDER BY u.created_at DESC`).all();
+  const trucks=db.prepare('SELECT id,registration,active FROM trucks ORDER BY registration COLLATE NOCASE').all();
+  const latest=db.prepare(`SELECT t.id truck_id,t.registration,u.location,u.days,u.destination,u.status,u.notes,u.created_at FROM trucks t LEFT JOIN updates u ON u.id=(SELECT u2.id FROM updates u2 WHERE u2.truck_id=t.id ORDER BY u2.created_at DESC,u2.id DESC LIMIT 1) ORDER BY t.registration COLLATE NOCASE`).all();
   const statusNames=['In-transit','Border','At Customer','Returning back','Depot','Workshop','Waiting Mileage','Broken-down'];
   const statusCounts=Object.fromEntries(statusNames.map(status=>[status,latest.filter(x=>x.status===status).length]));
-  res.json({trucks,latest,counts:{registered:trucks.length,...statusCounts},updatedIds:latest.map(x=>x.truck_id)});
+  res.json({trucks,latest,counts:{registered:trucks.length,...statusCounts},updatedIds:latest.filter(x=>x.created_at).map(x=>x.truck_id)});
+});
+app.patch('/api/admin-update/:truckId',auth,admin,(req,res)=>{
+  const truckId=Number(req.params.truckId); const truck=db.prepare('SELECT id FROM trucks WHERE id=?').get(truckId);
+  if(!truck) return res.status(404).json({error:'Truck not found.'});
+  const {location='',destination='',status='',notes=''}=req.body; const days=req.body.days===''||req.body.days==null?null:Number(req.body.days);
+  const allowed=['','In-transit','Border','At Customer','Returning back','Depot','Workshop','Waiting Mileage','Broken-down'];
+  if(!allowed.includes(status)|| (days!==null&&(!Number.isInteger(days)||days<0||days>3650))) return res.status(400).json({error:'Invalid status or days.'});
+  const existing=db.prepare('SELECT id FROM updates WHERE truck_id=? ORDER BY created_at DESC,id DESC LIMIT 1').get(truckId);
+  const values=[String(location).slice(0,120),days??0,String(destination).slice(0,120),status,String(notes).slice(0,1000),new Date().toISOString()];
+  if(existing) db.prepare('UPDATE updates SET location=?,days=?,destination=?,status=?,notes=?,created_at=? WHERE id=?').run(...values,existing.id);
+  else db.prepare('INSERT INTO updates(truck_id,location,days,destination,status,notes,created_at) VALUES (?,?,?,?,?,?,?)').run(truckId,...values);
+  res.json({ok:true});
 });
 app.get('/api/trucks',auth,admin,(req,res)=>res.json(db.prepare('SELECT * FROM trucks ORDER BY registration').all()));
 app.post('/api/trucks',auth,admin,(req,res)=>{

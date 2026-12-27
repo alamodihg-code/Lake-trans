@@ -27,8 +27,14 @@ CREATE TABLE IF NOT EXISTS updates (id INTEGER PRIMARY KEY AUTOINCREMENT, truck_
 CREATE INDEX IF NOT EXISTS updates_truck_date ON updates(truck_id, created_at DESC);
 `);
 // Upgrade existing databases without losing registered trucks or other data.
+const MONTHS = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
 const updateColumns = db.prepare("PRAGMA table_info(updates)").all().map(c=>c.name);
 if (!updateColumns.includes('days')) db.exec("ALTER TABLE updates ADD COLUMN days INTEGER NOT NULL DEFAULT 0");
+for (const m of MONTHS) {
+  if (!updateColumns.includes('trips_' + m)) {
+    db.exec(`ALTER TABLE updates ADD COLUMN trips_${m} INTEGER NOT NULL DEFAULT 0`);
+  }
+}
 // Keep driver updates permanently. Dashboard always displays each truck’s latest saved update.
 
 const seed = JSON.parse(fs.readFileSync(path.join(__dirname,'trucks.json'),'utf8'));
@@ -95,7 +101,7 @@ app.get('/api/updates',auth,(req,res)=>{
 });
 app.get('/api/dashboard',auth,admin,(req,res)=>{
   const trucks=db.prepare('SELECT id,registration,active FROM trucks ORDER BY registration COLLATE NOCASE').all();
-  const latest=db.prepare(`SELECT t.id truck_id,t.registration,u.location,u.days,u.destination,u.status,u.notes,u.created_at FROM trucks t LEFT JOIN updates u ON u.id=(SELECT u2.id FROM updates u2 WHERE u2.truck_id=t.id ORDER BY u2.created_at DESC,u2.id DESC LIMIT 1) ORDER BY t.registration COLLATE NOCASE`).all();
+  const latest=db.prepare(`SELECT t.id truck_id,t.registration,u.location,u.days,u.destination,u.status,u.notes,u.created_at,COALESCE(u.trips_jan,0) AS trips_jan,COALESCE(u.trips_feb,0) AS trips_feb,COALESCE(u.trips_mar,0) AS trips_mar,COALESCE(u.trips_apr,0) AS trips_apr,COALESCE(u.trips_may,0) AS trips_may,COALESCE(u.trips_jun,0) AS trips_jun,COALESCE(u.trips_jul,0) AS trips_jul,COALESCE(u.trips_aug,0) AS trips_aug,COALESCE(u.trips_sep,0) AS trips_sep,COALESCE(u.trips_oct,0) AS trips_oct,COALESCE(u.trips_nov,0) AS trips_nov,COALESCE(u.trips_dec,0) AS trips_dec FROM trucks t LEFT JOIN updates u ON u.id=(SELECT u2.id FROM updates u2 WHERE u2.truck_id=t.id ORDER BY u2.created_at DESC,u2.id DESC LIMIT 1) ORDER BY t.registration COLLATE NOCASE`).all();
   const statusNames=['In-transit','Border','At Customer','Returning back','Depot','Workshop','Waiting Mileage','Broken-down'];
   const statusCounts=Object.fromEntries(statusNames.map(status=>[status,latest.filter(x=>x.status===status).length]));
   res.json({trucks,latest,counts:{registered:trucks.length,...statusCounts},updatedIds:latest.filter(x=>x.created_at).map(x=>x.truck_id)});
@@ -106,10 +112,23 @@ app.patch('/api/admin-update/:truckId',auth,admin,(req,res)=>{
   const {location='',destination='',status='',notes=''}=req.body; const days=req.body.days===''||req.body.days==null?null:Number(req.body.days);
   const allowed=['','In-transit','Border','At Customer','Returning back','Depot','Workshop','Waiting Mileage','Broken-down'];
   if(!allowed.includes(status)|| (days!==null&&(!Number.isInteger(days)||days<0||days>3650))) return res.status(400).json({error:'Invalid status or days.'});
+  const tripVals = MONTHS.map(m => {
+    const raw = req.body['trips_' + m];
+    if (raw === '' || raw == null) return 0;
+    const n = Number(raw);
+    return Number.isInteger(n) && n >= 0 ? n : 0;
+  });
+  const tripCols = MONTHS.map(m => 'trips_' + m);
   const existing=db.prepare('SELECT id FROM updates WHERE truck_id=? ORDER BY created_at DESC,id DESC LIMIT 1').get(truckId);
   const values=[String(location).slice(0,120),days??0,String(destination).slice(0,120),status,String(notes).slice(0,1000),new Date().toISOString()];
-  if(existing) db.prepare('UPDATE updates SET location=?,days=?,destination=?,status=?,notes=?,created_at=? WHERE id=?').run(...values,existing.id);
-  else db.prepare('INSERT INTO updates(truck_id,location,days,destination,status,notes,created_at) VALUES (?,?,?,?,?,?,?)').run(truckId,...values);
+  if(existing) {
+    const setClause = 'location=?,days=?,destination=?,status=?,notes=?,created_at=?,' + tripCols.map(c=>c+'=?').join(',');
+    db.prepare(`UPDATE updates SET ${setClause} WHERE id=?`).run(...values,...tripVals,existing.id);
+  } else {
+    const allCols = 'truck_id,location,days,destination,status,notes,created_at,' + tripCols.join(',');
+    const placeholders = Array(7 + tripCols.length).fill('?').join(',');
+    db.prepare(`INSERT INTO updates(${allCols}) VALUES (${placeholders})`).run(truckId,...values,...tripVals);
+  }
   res.json({ok:true});
 });
 app.get('/api/trucks',auth,admin,(req,res)=>res.json(db.prepare('SELECT * FROM trucks ORDER BY registration').all()));
@@ -125,9 +144,9 @@ app.patch('/api/trucks/:id',auth,admin,(req,res)=>{
   if(!info.changes) return res.status(404).json({error:'Truck not found.'}); res.json({ok:true});
 });
 app.get('/api/export.csv',auth,admin,(req,res)=>{
-  const rows=db.prepare(`SELECT t.registration,u.location,u.days,u.destination,u.status,u.notes,u.created_at FROM updates u JOIN trucks t ON t.id=u.truck_id ORDER BY u.created_at DESC`).all();
+  const rows=db.prepare(`SELECT t.registration,u.location,u.days,u.destination,u.status,COALESCE(u.trips_jan,0) AS trips_jan,COALESCE(u.trips_feb,0) AS trips_feb,COALESCE(u.trips_mar,0) AS trips_mar,COALESCE(u.trips_apr,0) AS trips_apr,COALESCE(u.trips_may,0) AS trips_may,COALESCE(u.trips_jun,0) AS trips_jun,COALESCE(u.trips_jul,0) AS trips_jul,COALESCE(u.trips_aug,0) AS trips_aug,COALESCE(u.trips_sep,0) AS trips_sep,COALESCE(u.trips_oct,0) AS trips_oct,COALESCE(u.trips_nov,0) AS trips_nov,COALESCE(u.trips_dec,0) AS trips_dec,u.notes,u.created_at FROM updates u JOIN trucks t ON t.id=u.truck_id ORDER BY u.created_at DESC`).all();
   const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
-  const csv=['Truck,Location,Days,Destination,Status,Notes,Updated At',...rows.map(r=>[r.registration,r.location,r.days,r.destination,r.status,r.notes,r.created_at].map(q).join(','))].join('\n');
+  const csv=['Truck,Location,Days,Destination,Status,Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sep,Oct,Nov,Dec,Notes,Updated At',...rows.map(r=>[r.registration,r.location,r.days,r.destination,r.status,...MONTHS.map(m=>r['trips_'+m]||0),r.notes,r.created_at].map(q).join(','))].join('\n');
   res.setHeader('Content-Type','text/csv');res.setHeader('Content-Disposition','attachment; filename="lake-trans-updates.csv"');res.send(csv);
 });
 app.get('*',(req,res)=>res.sendFile(path.join(__dirname,'public','index.html')));

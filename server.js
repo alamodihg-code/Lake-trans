@@ -138,6 +138,30 @@ app.post('/api/trucks',auth,admin,(req,res)=>{
   try { const info=db.prepare('INSERT INTO trucks(registration) VALUES (?)').run(registration); res.json({ok:true,id:info.lastInsertRowid}); }
   catch(e){res.status(409).json({error:'This truck is already registered.'});}
 });
+app.patch('/api/trucks/:id/registration',auth,admin,(req,res)=>{
+  const id=Number(req.params.id);
+  const registration=String(req.body.registration||'').trim();
+  if(!registration || registration.length>40) return res.status(400).json({error:'Enter a valid registration.'});
+  const truck=db.prepare('SELECT id FROM trucks WHERE id=?').get(id);
+  if(!truck) return res.status(404).json({error:'Truck not found.'});
+  try{
+    db.prepare('UPDATE trucks SET registration=? WHERE id=?').run(registration,id);
+    res.json({ok:true});
+  }catch(e){
+    res.status(409).json({error:'This truck registration already exists.'});
+  }
+});
+app.delete('/api/trucks/:id',auth,admin,(req,res)=>{
+  const id=Number(req.params.id);
+  const truck=db.prepare('SELECT id FROM trucks WHERE id=?').get(id);
+  if(!truck) return res.status(404).json({error:'Truck not found.'});
+  const tx=db.transaction(tid=>{
+    db.prepare('DELETE FROM updates WHERE truck_id=?').run(tid);
+    db.prepare('DELETE FROM trucks WHERE id=?').run(tid);
+  });
+  tx(id);
+  res.json({ok:true});
+});
 app.patch('/api/trucks/:id',auth,admin,(req,res)=>{
   const active=req.body.active?1:0;
   const info=db.prepare('UPDATE trucks SET active=? WHERE id=?').run(active,Number(req.params.id));

@@ -37,3 +37,24 @@ th.m-oct,td.m-oct{background:#e8f8f8}
 th.m-nov,td.m-nov{background:#fdf0f8}
 th.m-dec,td.m-dec{background:#eef7f2}
 td[class^="m-"] .month-field{background:rgba(255,255,255,.85)}
+
+.report-date-bar{display:inline-flex;align-items:center;gap:6px;margin-top:8px;padding:6px 12px;border-radius:999px;background:#e6f4f1;border:1px solid #b8dfd6;color:#0f6b5a;font-size:12px;font-weight:750;letter-spacing:.2px}
+
+.manage-trucks-box{margin-top:22px;padding-top:18px;border-top:1px solid var(--line)}
+.manage-trucks-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.manage-trucks-head h3{margin:4px 0 0;font-size:16px;color:var(--navy)}
+.truck-search{max-width:280px;padding:9px 12px;font-size:12px}
+.registered-trucks-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:8px;max-height:360px;overflow-y:auto;padding-right:4px}
+.reg-truck-row{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:#f9fbfc}
+.reg-num{font-size:11px;font-weight:800;color:var(--muted);min-width:26px}
+.reg-edit-input{flex:1;min-width:0;padding:6px 8px;font-size:12px;font-weight:700;color:var(--navy)}
+.reg-actions{display:flex;gap:5px}
+.btn-edit-truck{border:0;border-radius:6px;padding:6px 9px;background:#dcecfb;color:#16446b;font-size:11px;font-weight:700;cursor:pointer}
+.btn-del-truck{border:0;border-radius:6px;padding:6px 9px;background:#fde8e7;color:#b43d36;font-size:11px;font-weight:700;cursor:pointer}
+
+/* Full-width layout for Latest Truck Updates panel and table */
+#adminPanel .content-grid{display:block!important;width:100%!important}
+#adminPanel .content-grid > .panel{width:100%!important;max-width:none!important}
+main:has(#adminPanel:not(.hidden)){max-width:100%!important;width:100%!important;padding-left:16px!important;padding-right:16px!important}
+.table-scroll{width:100%!important;overflow-x:auto!important}
+.table-scroll table{width:100%!important;min-width:1300px!important}

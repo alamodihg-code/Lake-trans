@@ -67,8 +67,8 @@ main:has(#adminPanel:not(.hidden)){max-width:100%!important;width:100%!important
 .pdf-btn:hover{background:#0b5245}
 
 @media print{
-  @page{size:A4 portrait;margin:12mm}
-  body{background:#fff!important;-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}
+  @page{size:A4 portrait;margin:6mm}
+  body{background:#fff!important;-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important;font-size:10px!important}
   .welcome-actions,
   #logoutBtn,
   #pdfSummaryBtn,
@@ -77,14 +77,36 @@ main:has(#adminPanel:not(.hidden)){max-width:100%!important;width:100%!important
   #quickAddTruck,
   #driverPanel,
   #loginView,
-  .toast{
+  .toast,
+  footer{
     display:none!important;
   }
-  .fleet-banner{height:120px!important}
-  main{max-width:100%!important;padding:12px 0 0!important;margin:0!important}
-  .welcome-row{margin-bottom:14px!important}
-  .stats{display:flex!important;flex-direction:column!important;gap:10px!important}
-  .stat{break-inside:avoid!important;page-break-inside:avoid!important;padding:12px 14px!important;box-shadow:none!important}
-  .stat-truck-ol{max-height:none!important;overflow:visible!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:4px 10px!important}
-  footer{margin-top:16px!important;border-top:1px solid #d7e0e8!important}
+  .topbar{height:44px!important;padding:0 10px!important}
+  .brandmark{width:28px!important;height:28px!important;border-radius:8px!important;font-size:11px!important}
+  .brand strong{font-size:11px!important}
+  .brand span{font-size:7px!important}
+  .fleet-banner{height:68px!important}
+  .banner-caption strong{font-size:18px!important}
+  .banner-caption small,.banner-caption span{font-size:8px!important}
+  main{max-width:100%!important;padding:6px 0 0!important;margin:0!important;min-height:auto!important}
+  .welcome-row{margin-bottom:8px!important}
+  .welcome-row h1{font-size:18px!important;margin:2px 0!important}
+  .welcome-row p{font-size:9px!important;line-height:1.3!important}
+  .report-date-bar{margin-top:4px!important;padding:3px 8px!important;font-size:9px!important}
+  .stats{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:6px!important;margin-bottom:0!important}
+  .stat{width:100%!important;break-inside:avoid!important;page-break-inside:avoid!important;padding:7px 9px!important;border-radius:8px!important;gap:2px!important;box-shadow:none!important}
+  .stat span{font-size:7.5px!important}
+  .stat strong{font-size:16px!important;line-height:1.05!important}
+  .stat small{font-size:7.5px!important;line-height:1.2!important}
+  .stat-trucks{margin-top:3px!important}
+  .stat-truck-ol{max-height:none!important;overflow:visible!important;padding-left:10px!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:2px 4px!important}
+  .stat-truck-ol li{font-size:6.8px!important;line-height:1.15!important;padding:1px 3px!important;border-radius:3px!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important}
+  #trucklist-sRegistered .stat-truck-ol{grid-template-columns:repeat(4,minmax(0,1fr))!important;gap:1.5px 3px!important}
 }
+
+/* Widen STATUS dropdown in Latest Truck Updates table so full text is visible */
+select[data-field="status"]{min-width:155px!important;width:155px!important;padding-right:24px!important}
+
+.monthly-totals-row td{font-weight:850;color:var(--navy);background:#e6f4f1;border-top:2px solid #b8dfd6;border-bottom:2px solid #b8dfd6;text-align:center;padding:11px 6px;font-size:12px}
+.monthly-totals-row td.totals-label{text-align:left;padding-left:12px;color:#0f6b5a;letter-spacing:.6px;font-size:11px}
+.monthly-totals-row td[class^="m-"]{background:#dff0ec;color:#0f6b5a}

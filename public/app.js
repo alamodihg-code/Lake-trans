@@ -29,7 +29,9 @@ if($('sDelayed5'))$('sDelayed5').textContent=delayedTrucks.length;
 const elDelayed=$('trucklist-sDelayed5');
 if(elDelayed){if(!delayedTrucks.length){elDelayed.innerHTML='<p class="no-trucks">No trucks delayed more than 5 days</p>';}else{elDelayed.innerHTML='<ol class="stat-truck-ol">'+delayedTrucks.map(t=>`<li>${esc(t.registration)} (${Number(t.days)}d)</li>`).join('')+'</ol>';}}
 renderTruckList('sRegistered',d.latest||[]);
-statusMap.forEach(([k,id])=>{$(id).textContent=c[k]||0;renderTruckList(id,(d.latest||[]).filter(t=>t.status===k))});$('updatesTable').innerHTML=d.latest.map(x=>`<tr data-truck-id="${x.truck_id}"><td class="truck-reg">${esc(x.registration)}</td><td><input class="admin-field" data-field="location" value="${esc(x.location||'')}" placeholder="Location"></td><td><input class="admin-field days-field" data-field="days" type="number" min="0" value="${x.created_at?esc(x.days):''}" placeholder="Days"></td><td><input class="admin-field" data-field="destination" value="${esc(x.destination||'')}" placeholder="Customer name"></td><td><select class="admin-field" data-field="status"><option value="">Select status</option>${['In-transit','At Customer','Border','Returning back','Depot','Workshop','Waiting Mileage','Broken-down'].map(v=>`<option ${x.status===v?'selected':''}>${v}</option>`).join('')}</select></td>${['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'].map(m=>`<td class="m-${m}"><input class="admin-field month-field" data-field="trips_${m}" type="number" min="0" value="${esc(x['trips_'+m]??0)}" placeholder="0"></td>`).join('')}<td><button class="save-row" data-save="${x.truck_id}">Save</button></td></tr>`).join('');$('updatesTable').querySelectorAll('[data-save]').forEach(b=>b.addEventListener('click',async()=>{const row=b.closest('tr'),payload={};row.querySelectorAll('[data-field]').forEach(f=>payload[f.dataset.field]=f.value);try{await api('/api/admin-update/'+b.dataset.save,{method:'PATCH',body:JSON.stringify(payload)});toast('Truck details saved');loadDashboard()}catch(e){toast(e.message)}}));cachedTrucks=d.trucks||[];renderRegisteredTrucks();}catch(e){toast(e.message)}}
+statusMap.forEach(([k,id])=>{$(id).textContent=c[k]||0;renderTruckList(id,(d.latest||[]).filter(t=>t.status===k))});$('updatesTable').innerHTML=d.latest.map(x=>`<tr data-truck-id="${x.truck_id}"><td class="truck-reg">${esc(x.registration)}</td><td><input class="admin-field" data-field="location" value="${esc(x.location||'')}" placeholder="Location"></td><td><input class="admin-field days-field" data-field="days" type="number" min="0" value="${x.created_at?esc(x.days):''}" placeholder="Days"></td><td><input class="admin-field" data-field="destination" value="${esc(x.destination||'')}" placeholder="Customer name"></td><td><select class="admin-field" data-field="status"><option value="">Select status</option>${['In-transit','At Customer','Border','Returning back','Depot','Workshop','Waiting Mileage','Broken-down'].map(v=>`<option ${x.status===v?'selected':''}>${v}</option>`).join('')}</select></td>${['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'].map(m=>`<td class="m-${m}"><input class="admin-field month-field" data-field="trips_${m}" type="number" min="0" value="${esc(x['trips_'+m]??0)}" placeholder="0"></td>`).join('')}<td><button class="save-row" data-save="${x.truck_id}">Save</button></td></tr>`).join('');$('updatesTable').querySelectorAll('[data-save]').forEach(b=>b.addEventListener('click',async()=>{const row=b.closest('tr'),payload={};row.querySelectorAll('[data-field]').forEach(f=>payload[f.dataset.field]=f.value);try{await api('/api/admin-update/'+b.dataset.save,{method:'PATCH',body:JSON.stringify(payload)});toast('Truck details saved');loadDashboard()}catch(e){toast(e.message)}}));recalcMonthlyTotals();
+$('updatesTable').querySelectorAll('input[data-field^="trips_"]').forEach(inp=>inp.addEventListener('input',recalcMonthlyTotals));
+cachedTrucks=d.trucks||[];renderRegisteredTrucks();}catch(e){toast(e.message)}}
 let cachedTrucks=[];
 function renderRegisteredTrucks(){
   const box=$('registeredTrucksList');
@@ -85,3 +87,25 @@ if($('pdfSummaryBtn'))$('pdfSummaryBtn').addEventListener('click',()=>{
   window.print();
   setTimeout(()=>{document.title=prevTitle;},500);
 });
+
+
+const MONTHS_KEYS=['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
+function recalcMonthlyTotals(){
+  const table=$('updatesTable');
+  if(!table)return;
+  const sums=Object.fromEntries(MONTHS_KEYS.map(m=>[m,0]));
+  table.querySelectorAll('tr[data-truck-id]').forEach(row=>{
+    MONTHS_KEYS.forEach(m=>{
+      const inp=row.querySelector(`input[data-field="trips_${m}"]`);
+      const v=inp?Number(inp.value):0;
+      if(Number.isFinite(v) && v>0)sums[m]+=v;
+    });
+  });
+  let grand=0;
+  MONTHS_KEYS.forEach(m=>{
+    const el=$('tot-'+m);
+    if(el)el.textContent=sums[m];
+    grand+=sums[m];
+  });
+  if($('tot-all'))$('tot-all').textContent=grand;
+}

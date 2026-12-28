@@ -58,3 +58,33 @@ td[class^="m-"] .month-field{background:rgba(255,255,255,.85)}
 main:has(#adminPanel:not(.hidden)){max-width:100%!important;width:100%!important;padding-left:16px!important;padding-right:16px!important}
 .table-scroll{width:100%!important;overflow-x:auto!important}
 .table-scroll table{width:100%!important;min-width:1300px!important}
+
+.stat.delayed5{background:#fff0e6;border-color:#f5c8a8}
+.stat.delayed5 strong{color:#b84a14}
+
+.welcome-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.pdf-btn{background:#0f6b5a;white-space:nowrap}
+.pdf-btn:hover{background:#0b5245}
+
+@media print{
+  @page{size:A4 portrait;margin:12mm}
+  body{background:#fff!important;-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}
+  .welcome-actions,
+  #logoutBtn,
+  #pdfSummaryBtn,
+  #adminPanel .content-grid,
+  .manage-trucks-box,
+  #quickAddTruck,
+  #driverPanel,
+  #loginView,
+  .toast{
+    display:none!important;
+  }
+  .fleet-banner{height:120px!important}
+  main{max-width:100%!important;padding:12px 0 0!important;margin:0!important}
+  .welcome-row{margin-bottom:14px!important}
+  .stats{display:flex!important;flex-direction:column!important;gap:10px!important}
+  .stat{break-inside:avoid!important;page-break-inside:avoid!important;padding:12px 14px!important;box-shadow:none!important}
+  .stat-truck-ol{max-height:none!important;overflow:visible!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:4px 10px!important}
+  footer{margin-top:16px!important;border-top:1px solid #d7e0e8!important}
+}

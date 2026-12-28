@@ -7,9 +7,9 @@ function updateReportDate(){const el=$('reportDateText');if(!el)return;const now
 updateReportDate();
 setInterval(updateReportDate,60000);
 
-function showApp(user){currentUser=user;updateReportDate();$('loginView').classList.add('hidden');$('appView').classList.remove('hidden');$('pageTitle').textContent=user.role==='admin'?'Fleet Dashboard':'Driver Portal';$('welcomeText').textContent=user.role==='admin'?'Monitor your fleet activity and manage registered trucks.':`Signed in as ${user.username}`;if(user.role==='admin'){$('adminPanel').classList.remove('hidden');$('driverPanel').classList.add('hidden');loadDashboard()}else{$('driverPanel').classList.remove('hidden');$('adminPanel').classList.add('hidden');$('driverTruck').value=user.username;loadHistory()}}
+function showApp(user){currentUser=user;updateReportDate();$('loginView').classList.add('hidden');$('appView').classList.remove('hidden');$('pageTitle').textContent=user.role==='admin'?'Fleet Dashboard':'Driver Portal';$('welcomeText').textContent=user.role==='admin'?'Monitor your fleet activity and manage registered trucks.':`Signed in as ${user.username}`;if(user.role==='admin'){$('adminPanel').classList.remove('hidden');$('driverPanel').classList.add('hidden');if($('pdfSummaryBtn'))$('pdfSummaryBtn').classList.remove('hidden');loadDashboard()}else{$('driverPanel').classList.remove('hidden');$('adminPanel').classList.add('hidden');if($('pdfSummaryBtn'))$('pdfSummaryBtn').classList.add('hidden');$('driverTruck').value=user.username;loadHistory()}}
 $('loginForm').addEventListener('submit',async e=>{e.preventDefault();$('loginError').textContent='';try{const d=await api('/api/login',{method:'POST',body:JSON.stringify({username:$('username').value,password:$('password').value})});csrfToken=d.csrf;showApp(d.user)}catch(err){$('loginError').textContent=err.message}});
-$('logoutBtn').addEventListener('click',async()=>{try{await api('/api/logout',{method:'POST',body:'{}'})}catch{}csrfToken=null;currentUser=null;$('appView').classList.add('hidden');$('loginView').classList.remove('hidden');$('password').value='';$('username').value=''});
+$('logoutBtn').addEventListener('click',async()=>{try{await api('/api/logout',{method:'POST',body:'{}'})}catch{}csrfToken=null;currentUser=null;if($('pdfSummaryBtn'))$('pdfSummaryBtn').classList.add('hidden');$('appView').classList.add('hidden');$('loginView').classList.remove('hidden');$('password').value='';$('username').value=''});
 function fmt(d){return new Date(d).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'})}
 function statusClass(s){return s==='Workshop'?'workshop':s==='Depot'?'parked':s==='Broken-down'?'broken':''}
 async function loadDashboard(){updateReportDate();try{const d=await api('/api/dashboard');const c=d.counts;const MONTHS_LIST=['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
@@ -24,6 +24,10 @@ const renderTruckList=(elId,items)=>{const el=$('trucklist-'+elId);if(!el)return
 const monthlyActiveTrucks=(d.latest||[]).filter(t=>(Number(t[curMonthKey])||0)>0);
 const elMonthly=$('trucklist-sMonthlyTrips');
 if(elMonthly){if(!monthlyActiveTrucks.length){elMonthly.innerHTML='<p class="no-trucks">No trips recorded for this month</p>';}else{elMonthly.innerHTML='<ol class="stat-truck-ol">'+monthlyActiveTrucks.map(t=>`<li>${esc(t.registration)} (${Number(t[curMonthKey])})</li>`).join('')+'</ol>';}}
+const delayedTrucks=(d.latest||[]).filter(t=>t.created_at && Number(t.days)>5).sort((a,b)=>Number(b.days)-Number(a.days));
+if($('sDelayed5'))$('sDelayed5').textContent=delayedTrucks.length;
+const elDelayed=$('trucklist-sDelayed5');
+if(elDelayed){if(!delayedTrucks.length){elDelayed.innerHTML='<p class="no-trucks">No trucks delayed more than 5 days</p>';}else{elDelayed.innerHTML='<ol class="stat-truck-ol">'+delayedTrucks.map(t=>`<li>${esc(t.registration)} (${Number(t.days)}d)</li>`).join('')+'</ol>';}}
 renderTruckList('sRegistered',d.latest||[]);
 statusMap.forEach(([k,id])=>{$(id).textContent=c[k]||0;renderTruckList(id,(d.latest||[]).filter(t=>t.status===k))});$('updatesTable').innerHTML=d.latest.map(x=>`<tr data-truck-id="${x.truck_id}"><td class="truck-reg">${esc(x.registration)}</td><td><input class="admin-field" data-field="location" value="${esc(x.location||'')}" placeholder="Location"></td><td><input class="admin-field days-field" data-field="days" type="number" min="0" value="${x.created_at?esc(x.days):''}" placeholder="Days"></td><td><input class="admin-field" data-field="destination" value="${esc(x.destination||'')}" placeholder="Customer name"></td><td><select class="admin-field" data-field="status"><option value="">Select status</option>${['In-transit','At Customer','Border','Returning back','Depot','Workshop','Waiting Mileage','Broken-down'].map(v=>`<option ${x.status===v?'selected':''}>${v}</option>`).join('')}</select></td>${['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'].map(m=>`<td class="m-${m}"><input class="admin-field month-field" data-field="trips_${m}" type="number" min="0" value="${esc(x['trips_'+m]??0)}" placeholder="0"></td>`).join('')}<td><button class="save-row" data-save="${x.truck_id}">Save</button></td></tr>`).join('');$('updatesTable').querySelectorAll('[data-save]').forEach(b=>b.addEventListener('click',async()=>{const row=b.closest('tr'),payload={};row.querySelectorAll('[data-field]').forEach(f=>payload[f.dataset.field]=f.value);try{await api('/api/admin-update/'+b.dataset.save,{method:'PATCH',body:JSON.stringify(payload)});toast('Truck details saved');loadDashboard()}catch(e){toast(e.message)}}));cachedTrucks=d.trucks||[];renderRegisteredTrucks();}catch(e){toast(e.message)}}
 let cachedTrucks=[];
@@ -72,3 +76,12 @@ $('updateForm').addEventListener('submit',async e=>{e.preventDefault();$('update
 async function loadHistory(){try{const rows=await api('/api/updates');$('driverHistory').innerHTML=rows.length?rows.map(x=>`<div class="history-item"><strong>${esc(x.location)} → ${esc(x.destination)}</strong><p><span class="status ${statusClass(x.status)}">${esc(x.status)}</span></p><small>${fmt(x.created_at)}${x.notes?' · '+esc(x.notes):''}</small></div>`).join(''):'<p class="empty">No updates submitted yet.</p>'}catch(e){toast(e.message)}}
 setInterval(()=>{if(currentUser?.role==='admin' && !$('appView').classList.contains('hidden')) loadDashboard();},30000);
 (async()=>{try{const d=await api('/api/config');if(d.authenticated){csrfToken=d.csrf;showApp(d.user)}}catch{}})();
+
+if($('pdfSummaryBtn'))$('pdfSummaryBtn').addEventListener('click',()=>{
+  updateReportDate();
+  const prevTitle=document.title;
+  const dateStr=new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Nairobi',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  document.title=`LAKE-TRANS-Daily-Summary-${dateStr}`;
+  window.print();
+  setTimeout(()=>{document.title=prevTitle;},500);
+});

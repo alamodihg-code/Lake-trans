@@ -42,6 +42,31 @@ const insertTruck = db.prepare('INSERT OR IGNORE INTO trucks(registration) VALUE
 const seedMany = db.transaction(items => items.forEach(x => insertTruck.run(x.registration)));
 seedMany(seed);
 
+// Seed December 2026 trips from dec_trips.json for trucks that still have 0 trips_dec
+try {
+  const decSeed = JSON.parse(fs.readFileSync(path.join(__dirname, 'dec_trips.json'), 'utf8'));
+  const getTruck = db.prepare('SELECT id FROM trucks WHERE registration = ?');
+  const getLatest = db.prepare('SELECT id, COALESCE(trips_dec,0) AS trips_dec FROM updates WHERE truck_id = ? ORDER BY created_at DESC, id DESC LIMIT 1');
+  const updDec = db.prepare('UPDATE updates SET trips_dec = ? WHERE id = ?');
+  const insDec = db.prepare('INSERT INTO updates(truck_id,location,days,destination,status,notes,created_at,trips_dec) VALUES (?,?,?,?,?,?,?,?)');
+  const applyDec = db.transaction(() => {
+    for (const [reg, cnt] of Object.entries(decSeed)) {
+      const t = getTruck.get(reg);
+      if (!t) continue;
+      const latest = getLatest.get(t.id);
+      if (latest) {
+        if (Number(latest.trips_dec) === 0 && Number(cnt) > 0) {
+          updDec.run(Number(cnt), latest.id);
+        }
+      } else if (Number(cnt) > 0) {
+        insDec.run(t.id, '', 0, '', '', 'Imported DEC 2026 loading report', new Date().toISOString(), Number(cnt));
+      }
+    }
+  });
+  applyDec();
+} catch (e) {}
+
+
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
 app.use(helmet({contentSecurityPolicy:{directives:{defaultSrc:["'self'"],styleSrc:["'self'","'unsafe-inline'"],scriptSrc:["'self'"],imgSrc:["'self'","data:"],connectSrc:["'self'"]}}}));
@@ -85,7 +110,7 @@ app.get('/api/me',auth,(req,res)=>res.json({user:req.session.user,csrf:req.sessi
 app.post('/api/updates',auth,(req,res)=>{
   const {location,destination,status,notes=''}=req.body;
   const days = Number(req.body.days);
-  const allowed=['In-transit','Border','At Customer','Returning back','Depot','Workshop','Waiting Mileage','Broken-down'];
+  const allowed=['In-transit','Border','At Customer','Returning back','Depot','Workshop','Waiting Mileage','Waiting for loading','Broken-down'];
   if (![location,destination,status].every(x=>typeof x==='string' && x.trim()) || !allowed.includes(status) || !Number.isInteger(days) || days < 0 || days > 3650) return res.status(400).json({error:'Enter location, destination, days (0 or more), and a valid status.'});
   const truckId=req.session.user.role==='admin' ? Number(req.body.truckId) : req.session.user.truckId;
   const truck=db.prepare('SELECT id FROM trucks WHERE id=? AND active=1').get(truckId);
@@ -102,7 +127,7 @@ app.get('/api/updates',auth,(req,res)=>{
 app.get('/api/dashboard',auth,admin,(req,res)=>{
   const trucks=db.prepare('SELECT id,registration,active FROM trucks ORDER BY registration COLLATE NOCASE').all();
   const latest=db.prepare(`SELECT t.id truck_id,t.registration,u.location,u.days,u.destination,u.status,u.notes,u.created_at,COALESCE(u.trips_jan,0) AS trips_jan,COALESCE(u.trips_feb,0) AS trips_feb,COALESCE(u.trips_mar,0) AS trips_mar,COALESCE(u.trips_apr,0) AS trips_apr,COALESCE(u.trips_may,0) AS trips_may,COALESCE(u.trips_jun,0) AS trips_jun,COALESCE(u.trips_jul,0) AS trips_jul,COALESCE(u.trips_aug,0) AS trips_aug,COALESCE(u.trips_sep,0) AS trips_sep,COALESCE(u.trips_oct,0) AS trips_oct,COALESCE(u.trips_nov,0) AS trips_nov,COALESCE(u.trips_dec,0) AS trips_dec FROM trucks t LEFT JOIN updates u ON u.id=(SELECT u2.id FROM updates u2 WHERE u2.truck_id=t.id ORDER BY u2.created_at DESC,u2.id DESC LIMIT 1) ORDER BY t.registration COLLATE NOCASE`).all();
-  const statusNames=['In-transit','Border','At Customer','Returning back','Depot','Workshop','Waiting Mileage','Broken-down'];
+  const statusNames=['In-transit','Border','At Customer','Returning back','Depot','Workshop','Waiting Mileage','Waiting for loading','Broken-down'];
   const statusCounts=Object.fromEntries(statusNames.map(status=>[status,latest.filter(x=>x.status===status).length]));
   res.json({trucks,latest,counts:{registered:trucks.length,...statusCounts},updatedIds:latest.filter(x=>x.created_at).map(x=>x.truck_id)});
 });
@@ -110,7 +135,7 @@ app.patch('/api/admin-update/:truckId',auth,admin,(req,res)=>{
   const truckId=Number(req.params.truckId); const truck=db.prepare('SELECT id FROM trucks WHERE id=?').get(truckId);
   if(!truck) return res.status(404).json({error:'Truck not found.'});
   const {location='',destination='',status='',notes=''}=req.body; const days=req.body.days===''||req.body.days==null?null:Number(req.body.days);
-  const allowed=['','In-transit','Border','At Customer','Returning back','Depot','Workshop','Waiting Mileage','Broken-down'];
+  const allowed=['','In-transit','Border','At Customer','Returning back','Depot','Workshop','Waiting Mileage','Waiting for loading','Broken-down'];
   if(!allowed.includes(status)|| (days!==null&&(!Number.isInteger(days)||days<0||days>3650))) return res.status(400).json({error:'Invalid status or days.'});
   const tripVals = MONTHS.map(m => {
     const raw = req.body['trips_' + m];

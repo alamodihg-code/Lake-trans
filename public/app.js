@@ -19,8 +19,8 @@ const curMonthKey='trips_'+MONTHS_LIST[curMonthIdx];
 const totalMonthlyTrips=(d.latest||[]).reduce((sum,t)=>sum+(Number(t[curMonthKey])||0),0);
 if($('sMonthlyTrips'))$('sMonthlyTrips').textContent=totalMonthlyTrips;
 if($('sMonthlyTripsLabel'))$('sMonthlyTripsLabel').textContent=`Total trips for ${MONTHS_EN[curMonthIdx]}`;
-$('sRegistered').textContent=c.registered;const statusMap=[['In-transit','sInTransit'],['Border','sBorder'],['At Customer','sAtCustomer'],['Returning back','sReturning'],['Depot','sDepot'],['Waiting Mileage','sWaitingMileage'],['Broken-down','sBrokenDown'],['Workshop','sWorkshop']];
-const renderTruckList=(elId,items)=>{const el=$('trucklist-'+elId);if(!el)return;if(!items.length){el.innerHTML='<p class="no-trucks">No trucks</p>';return}el.innerHTML='<ol class="stat-truck-ol">'+items.map(t=>`<li>${esc(t.registration)}</li>`).join('')+'</ol>'};
+$('sRegistered').textContent=c.registered;const statusMap=[['In-transit','sInTransit'],['Border','sBorder'],['At Customer','sAtCustomer'],['Returning back','sReturning'],['Depot','sDepot'],['Waiting Mileage','sWaitingMileage'],['Waiting for loading','sWaitingForLoading'],['Broken-down','sBrokenDown'],['Workshop','sWorkshop']];
+const renderTruckList=(elId,items)=>{const el=$('trucklist-'+elId);if(!el)return;if(!items.length){el.innerHTML='<p class="no-trucks">No trucks</p>';return}el.innerHTML='<ol class="stat-truck-ol">'+items.map(t=>`<li>${esc(t.registration)}${t.created_at?` (${Number(t.days)||0}d)`:''}</li>`).join('')+'</ol>'};
 const monthlyActiveTrucks=(d.latest||[]).filter(t=>(Number(t[curMonthKey])||0)>0);
 const elMonthly=$('trucklist-sMonthlyTrips');
 if(elMonthly){if(!monthlyActiveTrucks.length){elMonthly.innerHTML='<p class="no-trucks">No trips recorded for this month</p>';}else{elMonthly.innerHTML='<ol class="stat-truck-ol">'+monthlyActiveTrucks.map(t=>`<li>${esc(t.registration)} (${Number(t[curMonthKey])})</li>`).join('')+'</ol>';}}
@@ -29,7 +29,33 @@ if($('sDelayed5'))$('sDelayed5').textContent=delayedTrucks.length;
 const elDelayed=$('trucklist-sDelayed5');
 if(elDelayed){if(!delayedTrucks.length){elDelayed.innerHTML='<p class="no-trucks">No trucks delayed more than 5 days</p>';}else{elDelayed.innerHTML='<ol class="stat-truck-ol">'+delayedTrucks.map(t=>`<li>${esc(t.registration)} (${Number(t.days)}d)</li>`).join('')+'</ol>';}}
 renderTruckList('sRegistered',d.latest||[]);
-statusMap.forEach(([k,id])=>{$(id).textContent=c[k]||0;renderTruckList(id,(d.latest||[]).filter(t=>t.status===k))});$('updatesTable').innerHTML=d.latest.map(x=>`<tr data-truck-id="${x.truck_id}"><td class="truck-reg">${esc(x.registration)}</td><td><input class="admin-field" data-field="location" value="${esc(x.location||'')}" placeholder="Location"></td><td><input class="admin-field days-field" data-field="days" type="number" min="0" value="${x.created_at?esc(x.days):''}" placeholder="Days"></td><td><input class="admin-field" data-field="destination" value="${esc(x.destination||'')}" placeholder="Customer name"></td><td><select class="admin-field" data-field="status"><option value="">Select status</option>${['In-transit','At Customer','Border','Returning back','Depot','Workshop','Waiting Mileage','Broken-down'].map(v=>`<option ${x.status===v?'selected':''}>${v}</option>`).join('')}</select></td>${['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'].map(m=>`<td class="m-${m}"><input class="admin-field month-field" data-field="trips_${m}" type="number" min="0" value="${esc(x['trips_'+m]??0)}" placeholder="0"></td>`).join('')}<td><button class="save-row" data-save="${x.truck_id}">Save</button></td></tr>`).join('');$('updatesTable').querySelectorAll('[data-save]').forEach(b=>b.addEventListener('click',async()=>{const row=b.closest('tr'),payload={};row.querySelectorAll('[data-field]').forEach(f=>payload[f.dataset.field]=f.value);try{await api('/api/admin-update/'+b.dataset.save,{method:'PATCH',body:JSON.stringify(payload)});toast('Truck details saved');loadDashboard()}catch(e){toast(e.message)}}));recalcMonthlyTotals();
+statusMap.forEach(([k,id])=>{$(id).textContent=c[k]||0;renderTruckList(id,(d.latest||[]).filter(t=>t.status===k))});$('updatesTable').innerHTML=d.latest.map(x=>`<tr data-truck-id="${x.truck_id}"><td class="truck-reg">${esc(x.registration)}</td><td><input class="admin-field" data-field="location" value="${esc(x.location||'')}" placeholder="Location"></td><td><input class="admin-field days-field" data-field="days" type="number" min="0" value="${x.created_at?esc(x.days):''}" placeholder="Days"></td><td><input class="admin-field" data-field="destination" value="${esc(x.destination||'')}" placeholder="Customer name"></td><td><select class="admin-field" data-field="status"><option value="">Select status</option>${['In-transit','At Customer','Border','Returning back','Depot','Workshop','Waiting Mileage','Waiting for loading','Broken-down'].map(v=>`<option ${x.status===v?'selected':''}>${v}</option>`).join('')}</select></td>${['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'].map(m=>`<td class="m-${m}"><input class="admin-field month-field" data-field="trips_${m}" type="number" min="0" value="${esc(x['trips_'+m]??0)}" placeholder="0"></td>`).join('')}</tr>`).join('');const autoSaveTimers={};
+function saveRowAuto(row){
+  const tid=row.dataset.truckId;
+  if(!tid)return;
+  const payload={};
+  row.querySelectorAll('[data-field]').forEach(f=>payload[f.dataset.field]=f.value);
+  api('/api/admin-update/'+tid,{method:'PATCH',body:JSON.stringify(payload)})
+    .then(()=>{recalcMonthlyTotals();toast('Saved automatically');})
+    .catch(e=>toast(e.message));
+}
+$('updatesTable').querySelectorAll('[data-field]').forEach(f=>{
+  const row=f.closest('tr');
+  const tid=row.dataset.truckId;
+  if(f.tagName==='SELECT'){
+    f.addEventListener('change',()=>saveRowAuto(row));
+  }else{
+    f.addEventListener('input',()=>{
+      if(f.dataset.field.startsWith('trips_'))recalcMonthlyTotals();
+      clearTimeout(autoSaveTimers[tid]);
+      autoSaveTimers[tid]=setTimeout(()=>saveRowAuto(row),600);
+    });
+    f.addEventListener('change',()=>{
+      clearTimeout(autoSaveTimers[tid]);
+      saveRowAuto(row);
+    });
+  }
+});recalcMonthlyTotals();
 $('updatesTable').querySelectorAll('input[data-field^="trips_"]').forEach(inp=>inp.addEventListener('input',recalcMonthlyTotals));
 cachedTrucks=d.trucks||[];renderRegisteredTrucks();}catch(e){toast(e.message)}}
 let cachedTrucks=[];
